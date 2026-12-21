@@ -1,0 +1,18 @@
+# GitHub Pages metadata for jekyll-seo-tag.
+# This only supplies share-preview metadata (description + image / large card).
+# It does NOT set a theme or layout, so the default GitHub Pages rendering of README.md is unchanged.
+
+description: >-
+  Honeypot analysis of kwagent, a Linux malware bundle delivered through an open Docker API:
+  a proxy node, a scanning agent, a Monero miner, a rootkit that cannot load as served, and
+  collection of cloud, AI-service and database credentials. Lab runs, indicators and hunting notes.
+
+twitter:
+  card: summary_large_image
+
+# Default social-preview image for every page (the generated card at the repo root).
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: https://its-pickle-rickk.github.io/Kw-agent/card.png
