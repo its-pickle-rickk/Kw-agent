@@ -60,10 +60,13 @@ both byte orders (L20-28). Everything goes into one hidden directory, `/var/lib/
 NVIDIA graphics card (`nvidia-smi`): in a routine that describes the card (`gpu_info`, L162-164), whose
 result goes out with the check-in (L182); in the inventory it takes of the machine (L232); and just
 before the miner starts (L544). A routine named `gpu_flags` (L91) supplies options to the miner's
-launcher (L103), and the agent has a function named `gpuInfo`. So the card is used for mining and is
-reported to the operator, and a machine with a
-large graphics card has other uses to someone hunting AI services; I have no evidence of what else
-they do with that.
+launcher (L103), and the agent has a function named `gpuInfo`. So the script detects the card, reports
+it to the operator, and turns on the miner's graphics-card options: `gpu_flags` names XMRig's CUDA and
+OpenCL backends (L93-94), and a block just before the miner starts deals with the same two (L541-549).
+Whether anything is mined on the card is a separate question. XMRig's CUDA backend needs a separate
+plugin, and the script downloads none: that block contains no download. Its OpenCL backend is built in and needs only
+drivers already on the machine. So mining on the card is intended, and could work where those drivers
+are present; I did not see it happen.
 
 It then works in this order: proxy node (L441), agent (L468), rootkit (L521), miner (L535, L563), and
 last the two collection routines, started in the background (L567-568).
@@ -113,7 +116,7 @@ machine's address, kernel version, processor type and user ID with the three res
 
 [CVE-2026-143532](https://www.cve.org/CVERecord?id=CVE-2026-143532) is a real Linux kernel flaw, published on
 7 December 2026: an unprivileged user can bind and listen on a TCP port that another user's program is
-already listening on. Red Hat scores it 7.8. That is taking over a port, not becoming root, so the
+already listening on. [Red Hat](https://access.redhat.com/security/cve/CVE-2026-143532) scores it 7.8. That is taking over a port, not becoming root, so the
 loader's own label for this step fits it loosely.
 
 **The two programs.** The script starts the proxy program in node mode against a WebSocket address on
@@ -212,15 +215,15 @@ script were still dummies.
   of an OpenAI-compatible service), `/@vite/client` (a Vite development server), `/api/kernelspecs`
   (Jupyter) and a Synology NAS information page, with the user agent `Mozilla/5.0`. The stand-in
   listened only on ports 80 and 443, so what it would send to the Docker or Ollama ports was not seen.
-- **Compare the visitor.** The address that came to my sensor overlaps with this scan but does not
-  match it. It tried the Docker and Ollama ports and asked a web port for `/`, `/v1/models` and
-  `/@vite/client`, as the agent does. But on the ports where my sensor would have recorded it, three
-  things differ. It did not try SSH, which the agent tries on every address. It tried one port that is
-  not in the agent's set of 14. And on the web port it asked for three paths where the agent asks for
-  six, and it asked the Ollama port for `/api/tags`, which the agent did not request in the lab. So the
-  visitor was probably not a machine running the build I ran: more likely a separate scanning and
-  delivery tool from the same operator, or a different version. One caution on SSH: a probe
-  that never completed might not show.
+- **Compare the visitor.** The address that came to my sensor overlaps with this scan. It tried the
+  Docker and Ollama ports and asked a web port for `/`, `/v1/models` and `/@vite/client`, as the agent
+  does. One difference argues against it being a machine running the build I ran: it tried port
+  8443, which is not in the agent's set of 14. Two other differences are weaker. It was not seen trying SSH, which
+  the agent tries on every address, but a probe that never completed might not show. And it asked the
+  web port for three paths where the agent asked the lab's stand-in for six, which may reflect how the
+  two servers answered and not a different tool. What it asked the Ollama port cannot be compared: the
+  lab did not listen there. So the visitor may have been a different build or a separate tool from the
+  same operator; the evidence does not settle it.
 - **Port 22.** It sent a connection attempt to port 22 on every address. The lab dropped them all, so
   none completed and the run could not show what the agent does when an SSH server answers. That it logs
   in and copies itself is still read from the names inside it.
@@ -257,10 +260,10 @@ also moved to a newer Go version. By name:
 
 - **Thirteen exploits.** Functions named `exploit…` for Docker, SSH, Redis, Jupyter, Langflow, LiteLLM,
   ActiveMQ, Hadoop YARN, Confluence, Next.js, NetScaler, Jenkins and PHP-CGI. A function named for
-  Docker fits the way kwagent reached my sensor, but the visitor's behaviour did not match this agent's
-  scan (see *Compare the visitor* above). I did not see the agent use the function: nothing in the lab
-  listened on the Docker port. Of the thirteen, the
-  lab run showed only the first step of one, a request for a Jupyter path.
+  Docker fits the way kwagent reached my sensor; whether the visitor was running this agent is not
+  settled (see *Compare the visitor* above). I did not see the agent use the function: nothing in the lab
+  listened on the Docker port. The lab run showed a request for a
+  Jupyter path, which is consistent with the Jupyter function; I did not trace which function sent it.
 - **Twenty probes, then twenty-five.** Functions named `probe…` for AI services (OpenAI-style APIs, Gradio, Ray, and
   one named simply AI); for storage boxes and network gear (Synology, QNAP, TerraMaster, D-Link, "other
   NAS", Cisco); for Kubelet, Portainer, Elasticsearch, Memcached, etcd, Consul and TeamCity; and for web
@@ -272,8 +275,8 @@ also moved to a newer Go version. By name:
   are names only.
 - **SSH.** `loadSSHDict`, `sshExecCmd` and `exploitSSH`. Two further names tie library calls to
   `sshExecCmd`: the Go compiler names a small helper after both the function it sits in and the library
-  routine it comes from, and the program has `sshExecCmd.Password` and
-  `sshExecCmd.InsecureIgnoreHostKey`. So that function logs in with a password and accepts any host key.
+  routine it comes from, and the program has `main.sshExecCmd.Password.func1` and
+  `main.sshExecCmd.InsecureIgnoreHostKey.func2`. So that function logs in with a password and accepts any host key.
   That reading comes from the names alone. Together they describe a password list tried against SSH
   servers, then a command run on success.
 - **Cloud metadata.** `fetchMetadata` is one of the larger functions, in line with the requests for
@@ -290,8 +293,8 @@ also moved to a newer Go version. By name:
   banner fragments, and a command that lists the directories those projects install into. So it tries
   to recognise well-known honeypot software and to remember what it has flagged. How the checks decide,
   I have not read.
-- **Relay.** `startRelay`. By the same naming rule, `startRelay.NewSingleHostReverseProxy` shows it
-  calls Go's reverse-proxy routine: it appears able to forward web traffic.
+- **Relay.** `startRelay`. By the same naming rule, `main.startRelay.NewSingleHostReverseProxy.func3`
+  shows it calls Go's reverse-proxy routine: it appears able to forward web traffic.
 - **Tasks from the server.** `dispatch`, `respCmd` and `reportEv` in both builds; `fetchTasks` and
   `statsLoop` are *new*.
 - **The fifteen additions, counted.** Nine functions: the five new probes, `sshBannerBad`, `fetchTasks`,
@@ -437,3 +440,9 @@ session was opened.
   are for as far as I know; corrects line references for the collection routine and the proxy's start. The second version said the visitor's requests matched
   the agent's scan and that this made it more likely the visitor ran the agent. Checked port by port,
   they do not match, and the text now says so.
+- Fourth version: weakens the third version's "probably not" about the visitor. One difference, port
+  8443, which is outside the agent's set, is solid; the others are weak, and one I had listed was no evidence at
+  all, since the lab never listened on the Ollama port. Replaces "the card is used for mining" with what the
+  script shows: it detects the card, reports it and switches on the miner's graphics-card options; I
+  did not see mining on a card. Gives the full symbol names behind two readings, and says the Jupyter request is
+  consistent with the Jupyter function, not traced to it.
