@@ -63,10 +63,11 @@ before the miner starts (L544). A routine named `gpu_flags` (L91) supplies optio
 launcher (L103), and the agent has a function named `gpuInfo`. So the script detects the card, reports
 it to the operator, and turns on the miner's graphics-card options: `gpu_flags` names XMRig's CUDA and
 OpenCL backends (L93-94), and a block just before the miner starts deals with the same two (L541-549).
-Whether anything is mined on the card is a separate question. XMRig's CUDA backend needs a separate
-plugin, and the script downloads none: that block contains no download. Its OpenCL backend is built in and needs only
-drivers already on the machine. So mining on the card is intended, and could work where those drivers
-are present; I did not see it happen.
+The miner I fetched cannot act on them. It is a statically linked build, and it contains none of
+XMRig's OpenCL or CUDA option names and none of the library names those backends load, so it was built
+without either. The script also downloads no graphics-card plugin. So mining on the card looks
+intended, and with this miner it would not happen: the card is detected and reported, and the options
+are ignored.
 
 It then works in this order: proxy node (L441), agent (L468), rootkit (L521), miner (L535, L563), and
 last the two collection routines, started in the background (L567-568).
@@ -107,17 +108,24 @@ running.
   tests for the flaw or tries to use it, I do not know. The port it is given is an arbitrary local one,
   which suggests a test, not an attack on a running service.
 - Two further checks only compare the kernel's version string. One matches a single Ubuntu kernel build;
-  the other matches every kernel from version 4 to 7, so it tells the operator almost nothing. The
-  script's variable names tie these to the two other CVE numbers in the loader's comment. Nothing else
-  does, so I do not name them.
+  the other matches every kernel from version 4 to 7. The script's variable names tie these to the two
+  other CVE numbers in the loader's comment. Nothing else does, so I do not name them. The broad check
+  is worth a second look, though: CVE-2026-143532 affects kernels from 4.11 onward, which is nearly the
+  same range. It may be a crude "possibly vulnerable" test for that flaw filed under another label,
+  or a mislabel. I cannot tell which from the script.
 
 The script then sends one request to the control host's `/hit` path, marked `who=klpe`, carrying the
 machine's address, kernel version, processor type and user ID with the three results.
 
 [CVE-2026-143532](https://www.cve.org/CVERecord?id=CVE-2026-143532) is a real Linux kernel flaw, published on
 7 December 2026: an unprivileged user can bind and listen on a TCP port that another user's program is
-already listening on. [Red Hat](https://access.redhat.com/security/cve/CVE-2026-143532) scores it 7.8. That is taking over a port, not becoming root, so the
-loader's own label for this step fits it loosely.
+already listening on. It affects kernels from 4.11 until the fixed releases of December 2026. The
+CVE record, issued by the Linux kernel project, scores it 7.8; [Red Hat](https://access.redhat.com/security/cve/CVE-2026-143532)
+lists the same score and rates it Important. I read both on 21 December 2026; Red Hat's rating was
+reported lower in the first days. That is taking over a port, not becoming root, so the loader's own
+label for this step fits it loosely. One public tracker lists two public exploits for it, so working
+code is within an operator's reach. That makes an exploit attempt by the helper plausible; it does not
+tell me what the helper does.
 
 **The two programs.** The script starts the proxy program in node mode against a WebSocket address on
 the control host (launcher defined at L145-161, called at L441), and starts the agent beside it
@@ -446,3 +454,7 @@ session was opened.
   script shows: it detects the card, reports it and switches on the miner's graphics-card options; I
   did not see mining on a card. Gives the full symbol names behind two readings, and says the Jupyter request is
   consistent with the Jupyter function, not traced to it.
+- Fifth version: says whose score 7.8 is and when I read it; notes that the flaw affects kernels from
+  4.11, close to the range of one of the script's version checks; notes that public exploits for it
+  are reported; and corrects the fourth version's statement that the miner's OpenCL backend is built
+  in. The miner served is a static build without it, so the graphics-card options do nothing.
