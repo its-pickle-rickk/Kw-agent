@@ -1,35 +1,38 @@
-# Two loaders through one open door: kwagent and td-agent
+# kwagent: a Docker-delivered bundle that scans for AI and developer services
 
 *Phoenix A honeypot project · all dates UTC*
 
-**In short.** An open Docker management port is an old and common way into a Linux server; over about
-seven weeks at least a dozen kinds of malware reached my honeypots through it. What is newer is who else
-gets looked for on the same visit. About one in six of the sources that sent Docker container requests
-also checked for exposed AI services. This report describes two tools that arrived over Docker. kwagent,
-new to me, is a loader whose source checked for an Ollama server seconds before using Docker, and which
-installs a proxy node, an agent that scans the internet for SSH, Docker, Ollama and developer tools, a rootkit and a
-Monero miner, then collects credentials: cloud, AI-service, code-hosting and chat keys, and database connection
-strings. td-agent is a
-remote-access tool I have written about before, and it is the contrast: it came through the same door,
-and none of its Docker sources checked my sensors for AI services. Huntback reports its
-operators going after open AI workflow tools elsewhere. I found no link between the
-two. They share a door, Cloudflare in front of their servers, and more than one way to earn from a
-single machine.
+**In short.** kwagent is a bundle of Linux malware that reached one of my honeypots through an open
+Docker management port on 18 December 2026. Its source checked for an Ollama server seconds before
+using Docker. A shell script installs a proxy node, an agent that scans the internet for SSH, Docker,
+Ollama and developer tools, a rootkit and a Monero miner, and then collects credentials: cloud,
+AI-service, code-hosting and chat keys, and database connection strings. The operator was still
+rebuilding it three days later. As served when I fetched it, the rootkit library was built for the
+wrong processor and cannot load on the machines the script installs it on.
+
+**A note on the name.** In this report *kwagent* means the whole bundle. Its main Go program I call
+*the agent*. The name is the author's: the agent's source module is called `kwagent`.
 
 ## How common this door is
 
-Delivery over an open Docker API is old and common, and these two are not special in using it. Over
+Delivery over an open Docker API is old and common, and kwagent is not special in using it. Over
 about seven weeks my sensors recorded about 3,560 container-create requests from 363 source addresses. By my own classification at least a dozen distinct malware families or operations arrived that way,
-among them worms, miners, proxy installers and remote-access tools. That is a lower bound, counted by
-operation and not by re-examining every file. The weekly numbers rise over the period, but my sensor
+among them worms, miners, proxy installers and remote-access tools; one is
+[td-agent](https://github.com/its-pickle-rickk/td-agent), which I have described separately. That is a
+lower bound, counted by operation and not by re-examining every file. The weekly numbers rise over the period, but my sensor
 coverage grew over the same weeks, so I do not claim the activity is increasing.
 
-One narrower figure is worth more: 62 of the 363 sources also tried the Ollama port at some point.
-Container hosts and AI services are being looked for together.
+Do the sources that deliver over Docker also look for AI services? Some do, but no more than other
+sources interested in Docker. Of the 363 sources that sent a container-create request, 61 touched the
+Ollama port at some point in those seven weeks: 31 within ten minutes of a Docker request, and 18 in
+the ten minutes before creating a container, as the kwagent source did. Against that, 15% of all
+sources that touched the Docker port for any reason also touched the Ollama port (436 of 2,914), and
+3% of all sources on any port did (2,510 of 85,148). So a source interested in Docker is about five
+times likelier than average to try Ollama as well, whether or not it delivers anything. That describes
+the port lists these scanners carry, not a distinct group of actors. I have not checked that every
+sensor offered the Ollama port for the whole period.
 
-## kwagent
-
-### How it arrived
+## How it arrived
 
 On 18 December 2026, at around 03:00 UTC, the address `23.254.137.4` (a rented server at a
 US hosting company) made one 14-second visit to one of my sensors. In that time it sent four requests
@@ -40,11 +43,10 @@ a path that a Vite development server would answer. Nothing asked a model to do 
 reads as a check for exposed AI and developer services. About eight seconds later one of the Docker
 requests created a container whose command named the download host described below.
 
-The script did not run on the sensor. I obtained the script and two of the files it names for
-analysis and did not execute them. What follows is read
-from those files and from running them in a closed lab.
+The script did not run on the sensor. I obtained the script and two of the files it names. What follows
+is read from those files and from running them later in a closed lab, described below.
 
-### What the script does
+## What the script does
 
 The script is 578 lines of shell. Line references below are to that file. Its comments are in idiomatic Chinese,
 including slang for a long-held compromised machine (老肉鸡) and a note about moving such machines to a
@@ -52,7 +54,9 @@ new wallet. Neither Go program contains any Chinese text. That describes whoever
 necessarily whoever runs it, and not a nationality.
 
 It picks a build for the machine's processor: x86-64, 64-bit ARM, three older ARM types, and MIPS in
-both byte orders (L20-28). Everything goes into one hidden directory, `/var/lib/.kw` (L2).
+both byte orders (L20-28). Everything goes into one hidden directory, `/var/lib/.kw` (L2). It also asks whether the machine has an
+NVIDIA graphics card (`nvidia-smi`, at L163-164, L232 and L544): once when it starts its programs, once
+in the inventory it takes of the machine, and once just before the miner starts.
 
 It then works in this order: proxy node (L441), agent (L468), rootkit (L521), miner (L535, L563), and
 last the two collection routines, started in the background (L567-568).
@@ -60,10 +64,10 @@ last the two collection routines, started in the background (L567-568).
 | Part | What it is | Dropped as | Held by me? |
 | :-- | :-- | :-- | :-- |
 | Proxy node (`pws`) | Go. Opens a WebSocket to the control host. By its symbol names, a SOCKS proxy | `.p2` | yes, x86-64 build |
-| `kwagent` | Go. Scans the internet at large for SSH, Docker, Ollama and developer and data tools, and asks the cloud metadata service for credentials. By its symbol names, also logs in over SSH to spread and runs commands sent by its server | `.a` | yes, x86-64 build |
+| The agent | Go. Scans the internet at large for SSH, Docker, Ollama and developer and data tools, and asks the cloud metadata service for credentials. By its symbol names, also logs in over SSH to spread and takes commands from its server | `.a` | yes, x86-64 build |
 | Rootkit | A preload library registered in `/etc/ld.so.preload`. Installed only on x86-64 with glibc 2.34 or later, running as root (L496-521) | | yes, fetched 21 December, not run |
 | Miner | Monero: XMRig 6.27.0. Started under a name that imitates a kernel worker thread. Skipped on the oldest ARM type and on MIPS (L33). Its settings can be changed when the wallet or pool changes (L523-524) | `.k` | yes, fetched 21 December, not run |
-| Collection | Two routines, `loot_scan` (L204-248) and `harvest2` (L249-319) | part of the script | yes |
+| Collection | Two routines, `loot_scan` (L204-248) and `harvest2` (from L249) | part of the script | yes |
 
 **Collection.** The two routines read SSH keys, credential files for AWS, Kubernetes, Docker, Google
 Cloud and git, and bash and zsh history (L209-217, L275-282). `harvest2` also queries the cloud metadata
@@ -111,7 +115,8 @@ section.
 
 **Miner and rootkit.** Neither came with the original capture. I fetched both from the control host on
 21 December (see *Contacts I made*) and ran neither. The miner is XMRig 6.27.0, a widely used open-source Monero miner, with no pool or wallet built in:
-the loader supplies them. In the lab runs below, which
+the loader supplies them. The pool it names is `gulf.moneroocean.stream:443` (L554), a large public
+Monero pool. In the lab runs below, which
 came first, the script asked for both and received dummies.
 
 **The rootkit as served cannot work.** The script installs the rootkit only on x86-64 machines, and it
@@ -123,7 +128,8 @@ I did not run it). Whether an x86-64 build was served at other times, I do not k
 
 **What the rootkit would hide.** This is read from the library, not seen running. It was
 compiled from a file named `hide.c` with an Ubuntu 24.04 build of GCC 13.3.0, and its symbols are left
-in. It
+in. So it was built either on an ARM machine running Ubuntu 24.04 or with that system's
+cross-compiler; the file does not say which. It
 replaces four standard functions that programs use to list directories (`opendir`, `readdir`,
 `readdir64`, `closedir`) and filters what they return for five places: `/proc`, `/etc/cron.d`,
 `/etc/systemd/system`, `/etc/init.d` and `/etc/profile.d`. In `/proc` it reads each process's command
@@ -131,7 +137,7 @@ line and hides the process if the line contains one of seven strings: `/.kw`, `k
 `[kworker/2:1]`, `-mode node`, `workers.dev`, `systemd-journal` or `systemd-tmp`. Those are the install
 directory, the two disguise names, the proxy's arguments and the persistence names. `systemd-tmp` is a
 name I have not seen this loader use. On a 64-bit ARM machine, `ps`, `top` and `ls` would not show the
-malware's processes or its startup files.
+malware's processes or its startup files. This script never installs it on such a machine.
 
 **Still being built.** On 21 December the control host was up and serving. The proxy program and the
 agent it served were different builds from the ones I captured on 18 December, with different sizes and
@@ -144,7 +150,7 @@ day before it reached my sensor; 1 of about 64 engines flagged it, under a gener
 appeared on MalwareBazaar later on 18 December, after my capture, labelled as a coin miner.
 Neither submission was mine. The decompressed agent was on neither service when checked on 19 December.
 
-### What it did in a closed lab
+## What it did in a closed lab
 
 I ran the script twice in an isolated lab, as root on an x86-64 machine. The lab had no path to the
 internet: its gateway forwards nothing and the lab network has no uplink. Connections were
@@ -180,7 +186,7 @@ script were still dummies.
 **The agent** (second run)
 
 - It ran under the process name `kworker/u8:2`.
-- **It scans, fast and wide.** In about two and a half minutes of capture it sent connection attempts
+- **It scans the whole internet at random.** In about two and a half minutes of capture it sent connection attempts
   to 24,316 different addresses, about 158 a second, on 14 ports each. The addresses were spread evenly
   over the whole public internet, not gathered in cloud providers' ranges. It also tried to download the
   published address-range lists of Amazon, DigitalOcean and Google, which the lab did not supply; what
@@ -216,112 +222,97 @@ programs started; I have not traced why.
 
 - The miner. I fetched it later and did not run it.
 - The rootkit library. The dummy failed to load, so the hook pointed at nothing. I fetched the real one
-  later and did not run it; what it hides is not known.
+  later and did not run it; what it would hide is described above from the file.
 - The privilege script. I fetched the real one later and did not run it.
 - Anything the control server would order. The agent received no commands and the proxy carried no
-  traffic, because no real server was present.
+  traffic, because no real server was present. The one command channel I did see set up is the cron
+  job: every three minutes it runs whatever the control host returns at `/r/<token>`.
 
-### Infrastructure
+## What the agent's function names say
+
+The agent is a Go program whose function names can be recovered. Names are not behaviour: a function
+can be unfinished, unused or misnamed, and I did not disassemble the program. I hold two builds: the 18 December one, which ran in the lab, and the 21 December one, which I fetched.
+The earlier build's main package has 109 functions; the later has all of those and 15 more. Nothing
+was removed. So the list below describes the build I watched, except where marked *new*, and the
+changes show what the operator worked on in those three days. Both are one source file; the later was
+also moved to a newer Go version. By name:
+
+- **Thirteen exploits.** Functions named `exploit…` for Docker, SSH, Redis, Jupyter, Langflow, LiteLLM,
+  ActiveMQ, Hadoop YARN, Confluence, Next.js, NetScaler, Jenkins and PHP-CGI. A function named for
+  Docker fits the way kwagent reached my sensor and makes it more likely that the visitor was a machine
+  running this agent. I did not see the agent use it: nothing in the lab listened on the Docker port.
+- **Twenty probes, then twenty-five.** Functions named `probe…` for AI services (OpenAI-style APIs, Gradio, Ray, and
+  one named simply AI); for storage boxes and network gear (Synology, QNAP, TerraMaster, D-Link, "other
+  NAS", Cisco); for Kubelet, Portainer, Elasticsearch, Memcached, etcd, Consul and TeamCity; and for web
+  software (Drupal, IIS, generic web). *New* in the later build: probes for Ethereum-compatible
+  blockchain nodes, the Freqtrade trading bot and a "trading panel", which together are the largest
+  addition, and two more for web software. Going by the names, the newest work is aimed at cryptocurrency and
+  trading systems. The Synology probe is by far the largest
+  function in the program. The lab run showed the Synology, Jupyter and OpenAI-style requests; the rest
+  are names only.
+- **SSH.** `loadSSHDict`, `sshExecCmd` with password login and host-key checking switched off, and
+  `exploitSSH`: a password list tried against SSH servers, then a command run on success.
+- **Cloud metadata.** `fetchMetadata` is one of the larger functions, in line with the requests for
+  five providers' credentials seen in the lab.
+- **Target choice.** `loadCloudRanges`, `cloudRandomIP`, `randomIP` and `pickIP`: it can draw targets
+  from cloud providers' ranges or at random. In the lab, where the range lists could not be downloaded,
+  it scanned at random.
+- **Inside the network it lands on.** `localSubnetTargets`, `intraScan`, `intraProbe` and `loadK8sPods`:
+  it appears built to scan the local network and the pods of a Kubernetes cluster as well as the
+  internet.
+- **Honeypot avoidance.** `looksHoneypot`, `markLocalHP` and `isLocalHP` are in both builds;
+  `sshBannerBad`, which by its name judges SSH banners, is *new*. The later build
+  also contains the names of three public honeypot projects (`cowrie`, `kippo`, `opencanary`), SSH
+  banner fragments, and a command that lists the directories those projects install into. So it tries
+  to recognise well-known honeypot software and to remember what it has flagged. How the checks decide,
+  I have not read.
+- **Relay.** `startRelay`, built on Go's reverse-proxy helper: it appears able to forward web traffic.
+- **Tasks from the server.** `dispatch`, `respCmd` and `reportEv` in both builds; `fetchTasks` and
+  `statsLoop` are *new*. Both builds have a function named `gpuInfo`.
+
+## Infrastructure
 
 - Download and control host: `edge-static-9f3a.edge-sync-7k3a.workers.dev`, a Cloudflare Workers address. It served the script and both programs, and the script names a WebSocket path on it for the proxy node. The script also carries two fallback addresses for it;
   both belong to Cloudflare and are shared by many unrelated sites, so they are not indicators and I do
   not list them. Where the operator's own server is, I do not know. The host was answering on 21 December 2026.
 - A hardcoded address, `135.126.199.3`. The script defines it and never uses it (L13). The block
   it sits in was registered to a US hosting company on 3 December 2026.
-- The script carries tokens that look specific to this build, so they will not identify the next one.
+- Two kinds of token should not be confused. The token in the download paths is made up at random on
+  each machine. Separately, the script carries fixed values set in its first lines: the wallet (L11), a key it
+  sends with its check-ins and uploads and uses when starting the miner (L12), and the token it passes
+  to the proxy node (L14, used in the proxy's start and restart routines). The last two look specific to
+  this build and will not identify the next one.
 - The source address `23.254.137.4` appears nowhere in the script.
 
-## td-agent, in brief
-
-td-agent is a remote-access implant written in Rust, first captured on 15 November 2026 and described in
-full in [my earlier report](https://github.com/its-pickle-rickk/td-agent). The points that
-matter here:
-
-- **Delivery.** From 26 November its loaders reached my sensors as Docker API requests. A deployment
-  tagged `dk812`, seen from 11 December, creates a privileged container, mounts the host's filesystem and
-  pipes a script from a Cloudflare storage bucket into a shell.
-- **What it is.** An interactive tool: remote shell, file transfer, port listeners, and tunnelling over
-  four transports. It is not a DDoS bot. I have not seen it collect credentials on its own, scan, or
-  spread.
-- **Hiding.** Its control channel is standard TLS 1.3, behind Cloudflare in the campaign I could check,
-  and one build carries a Cloudflare Workers bootstrap address.
-- **Mining.** One Linux build and the Windows build carry settings for relaying mining-pool traffic for a
-  miner delivered separately. I have not seen either relay anything.
-- **Persistence.** The loader drops a hidden file, `.td-agent`, and adds a cron job that restarts it.
-- **Other ways in.** [Huntback's report](https://huntback.io/blog/dadian1000-mass-exploitation-quota-honeypot-filter)
-  on an exposed operator directory describes 85 exploit kits, mostly for management pages that
-  ask for no login: Flowise, Langflow, Ray and Jupyter among them, and the Docker API. That is their
-  finding, not mine.
-- **Who.** It is a kit. All builds I hold were compiled under one macOS account name, which other
-  researchers have also reported; that points to one builder, not necessarily one party deploying.
-  The developer's working language is Chinese.
-
-## Side by side
-
-| | kwagent | td-agent |
-| :-- | :-- | :-- |
-| Way in | Open Docker API (2375) | Open Docker API (2375) from 26 November; the first campaign came through a web exploit |
-| AI-service check | Ollama and OpenAI-compatible model lists, same visit, seconds before Docker | None by any of its three Docker sources on my sensors. Huntback reports its operators' exploit set covers open management pages of AI and data tools |
-| First stage | Shell script run in a new container | Shell script piped into a shell in a privileged container |
-| Main program | Go; script selects among seven processor types | Rust, several processor types |
-| Server hiding | Cloudflare Workers address | Cloudflare proxy, storage bucket and Workers address |
-| Credential collection | Yes: file and pattern search by script, seen running; metadata-service requests for five cloud providers | Not seen |
-| Proxy or tunnel | Separate proxy node; seen connecting to its server; proxying itself not seen | Tunnelling built into the implant |
-| Scanning and spreading | Scanned 24,316 addresses in the lab on 14 ports: SSH, web, Docker, Ollama and developer tools; SSH login and self-copy inferred | Not seen |
-| Mining | XMRig 6.27.0, no wallet built in; fetched, not run | Pool relay settings in two builds, never seen active |
-| Hiding on the host | Preload rootkit that hides its processes and startup files from directory listings; the library served is for the wrong processor and cannot load on x86-64; miner named like a kernel thread; service named like the system journal | Hidden dotfile; code suggests it idles under analysis |
-| Persistence | Cron (two ways) and a systemd unit | Cron watchdog from the loader |
-| Privilege escalation | Downloads a script that runs a further downloaded helper against one kernel flaw and reports the result; script fetched, not run; helper not held | Not seen |
-| Operator control | Commands over HTTP | Interactive, over its own protocol inside TLS |
-| Developer language | Chinese comments in the script | Chinese messages in the implant |
-
-## Similar, not the same
-
-I compared addresses, domains, tokens and file hashes across kwagent and every td-agent campaign and
-found nothing in common. Both use Cloudflare Workers addresses, under different account names,
-which costs nothing to arrange either way.
-
-The design differs as well. td-agent is one program that gives a person hands-on access to a machine and
-leaves the money-making to whatever that person does next. kwagent is a bundle that needs no person: it
-installs, scans and collects by itself, in a fixed order.
-
-What the two share is common to many operations. An open Docker port is a well-known target, Cloudflare
-is free, and Chinese is a widely spoken language. None of it ties the two together, and none of it rules
-out a link either. The supportable statement is that I found no evidence of one, not that the two are
-different actors.
-
-## Why the class matters
+## Why it matters
 
 - **The way in needs no exploit.** An unauthenticated Docker API lets anyone start a container with the
   host's disk mounted. Nothing is being bypassed.
-- **One foothold, several uses.** Both carry more than one way to profit from a machine. kwagent collects
-  credentials, so the damage can reach cloud accounts well beyond the host that was entered.
-- **AI and developer tooling is in scope.** kwagent's agent, run in the lab, scanned for Docker and
-  Ollama on the same addresses as Jupyter, Ray and ComfyUI's default port, and asked web servers for an
-  OpenAI-style model list. Its script searches for `sk-` keys. About one in six of the
-  sources that sent Docker container requests to my sensors also tried the Ollama port. td-agent's
-  Docker sources were not among them; its operators are reported by Huntback to go after
-  open AI workflow and notebook tools as a way in.
-- **It is fast.** One machine running the agent tried about 24,000 addresses in two and a half minutes
-  in the lab. An exposed port will be found.
-- **Blocking by address does not work.** Both keep their servers behind Cloudflare.
+- **The damage outlives the host.** kwagent collects credentials, so the loss can reach cloud accounts,
+  code repositories, chat workspaces and databases well beyond the machine that was entered.
+- **AI and developer tooling is in scope.** The agent, run in the lab, scanned for Docker and Ollama on
+  the same addresses as Jupyter, Ray and ComfyUI's default port, and asked web servers for an
+  OpenAI-style model list. The script searches for `sk-` keys.
+- **Scanning is random and steady, not exhaustive.** One machine running the agent tried about 158
+  addresses a second in the lab. At that rate a single machine would need about nine months to try
+  every public IPv4 address once. How quickly an exposed port is found depends on how many machines run
+  the agent, which I do not know.
+- **Blocking by name or address does not work.** The control host sits behind Cloudflare, and the script
+  pins it in the hosts file.
 
 ## Detection and hunting
 
 *Detection rules are not included yet; see the appendix. Guidance that does not depend on them:*
 
 - **Exposure.** Find any host answering on TCP 2375 without TLS client authentication, and any Ollama
-  instance on 11434 reachable from outside. Close them; this removes the way in for both families.
+  instance on 11434 reachable from outside. Close them; this removes the way in.
 - **Docker events.** Container-create requests from outside addresses that set `Privileged` or bind-mount
   the host root; containers whose command downloads a script and pipes it into a shell.
-- **Files.** A directory `/var/lib/.kw` holding files named `.p2`, `.a`, `.k` or `.w`; a hidden `.td-agent` file started with a lone `--bypass` argument.
-- **Hidden from listings.** On 64-bit ARM, where the rootkit can load, compare what `ls` and `ps` show
-  with a tool that does not use the system's directory functions (a statically linked shell, or reading
-  the disk from outside the machine). A file named `.kl143.py` in the install directory is the
-  privilege helper.
+- **Files.** A directory `/var/lib/.kw` holding files named `.p2`, `.a`, `.k`, `.w` or `.kl143.py`.
 - **Preload.** Any entry in `/etc/ld.so.preload` that you did not put there; here it named
-  `/lib/libhide.so`. With the library as served, x86-64 machines also show a loader warning that
-  the object cannot be preloaded each time a program starts.
+  `/lib/libhide.so`. With the library as served, an infected x86-64 machine prints a loader warning
+  that the object cannot be preloaded each time a program starts. That warning is the most visible
+  sign this loader leaves.
 - **Persistence.** A unit named `systemd-journald-flush.service` with the description `systemd-journal`
   (script L382-397; seen enabled in the lab). The genuine unit is `systemd-journal-flush.service`: no `d`. Also a file
   `/etc/cron.d/systemd-journal`, and a root crontab line that pipes a download into a shell every three
@@ -336,8 +327,8 @@ different actors.
 - **User agents.** In the lab the script's downloads used `curl/8.14.1` and `Wget/1.25.0` (these follow
   whatever is installed on the machine), the agent's own calls `Go-http-client/1.1`, and its scan probes
   a bare `Mozilla/5.0`. None is distinctive alone.
-- **Network.** Outbound connections from container hosts to `*.workers.dev` and `*.r2.dev` addresses that
-  no deployed application uses. These are legitimate services, so this is a lead, not an alert.
+- **Network.** Outbound connections from container hosts to `*.workers.dev` addresses that
+  no deployed application uses. This is a legitimate service, so it is a lead, not an alert.
 - **If found.** Treat every credential reachable from the host as taken: cloud keys, SSH keys, registry
   logins, cluster configuration, API keys, GitHub and Slack tokens, and database passwords held in
   connection strings. Rotate them; do not stop at removing the files.
@@ -346,15 +337,12 @@ different actors.
 
 ### Indicators
 
-For td-agent, see the table and rules in the published report; they are not repeated here.
-
-kwagent:
-
 | Indicator | What it is |
 | :-- | :-- |
 | `23.254.137.4` | Source of the Docker and Ollama requests, 18 December 2026 |
 | `edge-static-9f3a.edge-sync-7k3a.workers.dev` | Served the script and both programs |
 | `135.126.199.3` | Defined in the script and never used; not a control address |
+| `gulf.moneroocean.stream:443` | Mining pool named in the script (L554); a public pool used by many unrelated miners |
 | `f16f287a31fc059e7746a552614cbb8524330ba5b4d62d4f3a0fb167654779d2` | The install script |
 | `b46a2e505014a357c322af1ea23acaf75f2e115a79154df0bdac0dcabfa53a47` | Proxy node, x86-64, as served (gzip) |
 | `bec2c3bbcd6e22c32324f9a880b6d03803fb28304d67b9aedac9131d90bc10ab` | Agent, x86-64, as served (gzip) |
@@ -396,6 +384,16 @@ session was opened.
   is said of them is from reading the files, not from a run. The helper the privilege script downloads
   was not fetched.
 - The hardcoded address is defined in the script and never used.
-- The comparison with td-agent is a search for shared indicators. Finding none does not prove two
-  operators.
-- I do not claim a rising trend. My counts are not adjusted for the growth of my own sensor coverage.
+- I do not claim a rising trend in Docker delivery. My counts are not adjusted for the growth of my own
+  sensor coverage.
+
+### Changes since first publication
+
+- The first version of this report, published 21 December 2026 under the title "Two loaders through one
+  open door: kwagent and td-agent", set kwagent beside td-agent. I found no link between the two, and
+  the comparison rested on too little to carry, so it is removed. td-agent has its own report.
+- The first version said 62 of the 363 Docker sources also tried the Ollama port. The correct figure is
+  61. The first version also gave that figure without a base
+  rate. The base rate is now given, and it shows the pairing is not special to delivering sources.
+- A hunting suggestion for 64-bit ARM machines is removed: this loader never installs its rootkit there.
+- "It is fast" is replaced by the scan rate and what it implies.
