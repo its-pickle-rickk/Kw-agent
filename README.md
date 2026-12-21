@@ -11,7 +11,9 @@ rebuilding it three days later. As served when I fetched it, the rootkit library
 wrong processor and cannot load on the machines the script installs it on.
 
 **A note on the name.** In this report *kwagent* means the whole bundle. Its main Go program I call
-*the agent*. The name is the author's: the agent's source module is called `kwagent`.
+*the agent*. The name is the author's: the agent's source module is called `kwagent`. The title
+describes what I saw it do. Its function names, covered below, reach further: storage boxes, network
+gear, business software and trading systems.
 
 ## How common this door is
 
@@ -55,8 +57,13 @@ necessarily whoever runs it, and not a nationality.
 
 It picks a build for the machine's processor: x86-64, 64-bit ARM, three older ARM types, and MIPS in
 both byte orders (L20-28). Everything goes into one hidden directory, `/var/lib/.kw` (L2). It also asks whether the machine has an
-NVIDIA graphics card (`nvidia-smi`, at L163-164, L232 and L544): once when it starts its programs, once
-in the inventory it takes of the machine, and once just before the miner starts.
+NVIDIA graphics card (`nvidia-smi`): in a routine that describes the card (`gpu_info`, L162-164), whose
+result goes out with the check-in (L182); in the inventory it takes of the machine (L232); and just
+before the miner starts (L544). A routine named `gpu_flags` (L91) supplies options to the miner's
+launcher (L103), and the agent has a function named `gpuInfo`. So the card is used for mining and is
+reported to the operator, and a machine with a
+large graphics card has other uses to someone hunting AI services; I have no evidence of what else
+they do with that.
 
 It then works in this order: proxy node (L441), agent (L468), rootkit (L521), miner (L535, L563), and
 last the two collection routines, started in the background (L567-568).
@@ -67,7 +74,7 @@ last the two collection routines, started in the background (L567-568).
 | The agent | Go. Scans the internet at large for SSH, Docker, Ollama and developer and data tools, and asks the cloud metadata service for credentials. By its symbol names, also logs in over SSH to spread and takes commands from its server | `.a` | yes, x86-64 build |
 | Rootkit | A preload library registered in `/etc/ld.so.preload`. Installed only on x86-64 with glibc 2.34 or later, running as root (L496-521) | | yes, fetched 21 December, not run |
 | Miner | Monero: XMRig 6.27.0. Started under a name that imitates a kernel worker thread. Skipped on the oldest ARM type and on MIPS (L33). Its settings can be changed when the wallet or pool changes (L523-524) | `.k` | yes, fetched 21 December, not run |
-| Collection | Two routines, `loot_scan` (L204-248) and `harvest2` (from L249) | part of the script | yes |
+| Collection | Two routines, `loot_scan` (L204-246) and `harvest2` (L249-309) | part of the script | yes |
 
 **Collection.** The two routines read SSH keys, credential files for AWS, Kubernetes, Docker, Google
 Cloud and git, and bash and zsh history (L209-217, L275-282). `harvest2` also queries the cloud metadata
@@ -82,7 +89,7 @@ Collection runs last, after everything is installed. It is still the part with t
 keys it takes work from anywhere, long after the machine is cleaned.
 
 **Staying.** The script keeps a lock file so only one copy runs (L66-81), checks in with its server
-(L173-203), and restarts its parts if they stop (L321-356). It persists three ways: a file in
+(L173-203), and restarts its parts if they stop (the embedded watchdog script, from L312). It persists three ways: a file in
 `/etc/cron.d`, a crontab entry, and a systemd unit, `systemd-journald-flush.service`, whose name imitates a genuine
 journal service (L357-430). It also pins its control host's name to two fixed addresses in `/etc/hosts` (L6-9).
 
@@ -110,7 +117,9 @@ already listening on. Red Hat scores it 7.8. That is taking over a port, not bec
 loader's own label for this step fits it loosely.
 
 **The two programs.** The script starts the proxy program in node mode against a WebSocket address on
-the control host (L318), and starts the agent beside it. What each was seen to do is in the next
+the control host (launcher defined at L145-161, called at L441), and starts the agent beside it
+(L134-144, called at L468). The loader also writes out a second, smaller script, its watchdog, which
+carries its own copy of the proxy's address (L318) and restarts the proxy and the agent if they stop. What each was seen to do is in the next
 section.
 
 **Miner and rootkit.** Neither came with the original capture. I fetched both from the control host on
@@ -142,8 +151,8 @@ malware's processes or its startup files. This script never installs it on such 
 **Still being built.** On 21 December the control host was up and serving. The proxy program and the
 agent it served were different builds from the ones I captured on 18 December, with different sizes and
 hashes. The agent's version string encodes a build time of 20 December 2026, 15:30 UTC, and its archive
-carries the same time. Everything in this report about what the two programs do comes from the
-18 December builds.
+carries the same time. What I watched the two programs do in the lab was the 18 December builds. The function names discussed
+below were read from both builds of the agent.
 
 **Seen by others.** The proxy program, decompressed, was submitted to VirusTotal on 17 December 2026, a
 day before it reached my sensor; 1 of about 64 engines flagged it, under a generic name. The script
@@ -163,7 +172,9 @@ script were still dummies.
 
 - **It does not depend on DNS.** It wrote the control host's name into `/etc/hosts` with two Cloudflare
   addresses and connected to one of them directly. The capture holds no DNS query for the control host.
-  Blocking the name at a resolver would not stop it.
+  Blocking the name at a resolver would not stop it, and DNS logs would show nothing. The name is
+  still on the wire: in the TLS handshake (SNI) of its HTTPS connections and in the Host header of its
+  plain HTTP downloads.
 - **Downloads.** It asked the control host, over HTTP and HTTPS, for the proxy program, the agent, the
   miner, a short version string for the agent (`/av/x64`; the script re-downloads the agent when it
   changes), the rootkit library (`/hide.so`), a privilege script (`/klpe.sh`), and `/ip`. Several paths
@@ -194,15 +205,22 @@ script were still dummies.
 - **What it looks for.** On each address it tried the same 14 ports: 22, 80, 443, 2375 (the
   Docker API), 11434 (Ollama), 8088, 8188, 8265, 8500, 8501, 8888, 9000, 9200 and 9771. Several are the defaults of developer and data tools: Jupyter
   (8888), the Ray dashboard (8265), Hadoop YARN (8088), Consul (8500), Elasticsearch (9200), and 8188,
-  the default of the ComfyUI image-generation server (the mapping of ports to products is my reading of the port numbers). For 8501,
-  9000 and 9771 I name no product: nothing in the lab listened there, so no request content was seen.
+  the default of the ComfyUI image-generation server (the mapping of ports to products is my reading of the port numbers). Port 9000 is the
+  default of the Portainer container manager, and the agent has a function named for Portainer. For 8501
+  and 9771 I name no product. Nothing in the lab listened on these three, so no request content was seen.
 - **What it asks.** Where a web port answered, it requested `/`, `/config`, `/v1/models` (the model list
   of an OpenAI-compatible service), `/@vite/client` (a Vite development server), `/api/kernelspecs`
   (Jupyter) and a Synology NAS information page, with the user agent `Mozilla/5.0`. The stand-in
   listened only on ports 80 and 443, so what it would send to the Docker or Ollama ports was not seen.
-- **Compare the visitor.** The address that came to my sensor tried the Docker and Ollama ports and
-  asked for `/`, `/v1/models` and `/@vite/client`. That matches this agent's scan. The visitor may have
-  been a machine running this agent, or another tool with the same probe list; I cannot tell which.
+- **Compare the visitor.** The address that came to my sensor overlaps with this scan but does not
+  match it. It tried the Docker and Ollama ports and asked a web port for `/`, `/v1/models` and
+  `/@vite/client`, as the agent does. But on the ports where my sensor would have recorded it, three
+  things differ. It did not try SSH, which the agent tries on every address. It tried one port that is
+  not in the agent's set of 14. And on the web port it asked for three paths where the agent asks for
+  six, and it asked the Ollama port for `/api/tags`, which the agent did not request in the lab. So the
+  visitor was probably not a machine running the build I ran: more likely a separate scanning and
+  delivery tool from the same operator, or a different version. One caution on SSH: a probe
+  that never completed might not show.
 - **Port 22.** It sent a connection attempt to port 22 on every address. The lab dropped them all, so
   none completed and the run could not show what the agent does when an SSH server answers. That it logs
   in and copies itself is still read from the names inside it.
@@ -239,8 +257,10 @@ also moved to a newer Go version. By name:
 
 - **Thirteen exploits.** Functions named `exploit…` for Docker, SSH, Redis, Jupyter, Langflow, LiteLLM,
   ActiveMQ, Hadoop YARN, Confluence, Next.js, NetScaler, Jenkins and PHP-CGI. A function named for
-  Docker fits the way kwagent reached my sensor and makes it more likely that the visitor was a machine
-  running this agent. I did not see the agent use it: nothing in the lab listened on the Docker port.
+  Docker fits the way kwagent reached my sensor, but the visitor's behaviour did not match this agent's
+  scan (see *Compare the visitor* above). I did not see the agent use the function: nothing in the lab
+  listened on the Docker port. Of the thirteen, the
+  lab run showed only the first step of one, a request for a Jupyter path.
 - **Twenty probes, then twenty-five.** Functions named `probe…` for AI services (OpenAI-style APIs, Gradio, Ray, and
   one named simply AI); for storage boxes and network gear (Synology, QNAP, TerraMaster, D-Link, "other
   NAS", Cisco); for Kubelet, Portainer, Elasticsearch, Memcached, etcd, Consul and TeamCity; and for web
@@ -248,10 +268,14 @@ also moved to a newer Go version. By name:
   blockchain nodes, the Freqtrade trading bot and a "trading panel", which together are the largest
   addition, and two more for web software. Going by the names, the newest work is aimed at cryptocurrency and
   trading systems. The Synology probe is by far the largest
-  function in the program. The lab run showed the Synology, Jupyter and OpenAI-style requests; the rest
+  function in the program. The lab run showed the Synology and OpenAI-style requests; the rest
   are names only.
-- **SSH.** `loadSSHDict`, `sshExecCmd` with password login and host-key checking switched off, and
-  `exploitSSH`: a password list tried against SSH servers, then a command run on success.
+- **SSH.** `loadSSHDict`, `sshExecCmd` and `exploitSSH`. Two further names tie library calls to
+  `sshExecCmd`: the Go compiler names a small helper after both the function it sits in and the library
+  routine it comes from, and the program has `sshExecCmd.Password` and
+  `sshExecCmd.InsecureIgnoreHostKey`. So that function logs in with a password and accepts any host key.
+  That reading comes from the names alone. Together they describe a password list tried against SSH
+  servers, then a command run on success.
 - **Cloud metadata.** `fetchMetadata` is one of the larger functions, in line with the requests for
   five providers' credentials seen in the lab.
 - **Target choice.** `loadCloudRanges`, `cloudRandomIP`, `randomIP` and `pickIP`: it can draw targets
@@ -266,9 +290,13 @@ also moved to a newer Go version. By name:
   banner fragments, and a command that lists the directories those projects install into. So it tries
   to recognise well-known honeypot software and to remember what it has flagged. How the checks decide,
   I have not read.
-- **Relay.** `startRelay`, built on Go's reverse-proxy helper: it appears able to forward web traffic.
+- **Relay.** `startRelay`. By the same naming rule, `startRelay.NewSingleHostReverseProxy` shows it
+  calls Go's reverse-proxy routine: it appears able to forward web traffic.
 - **Tasks from the server.** `dispatch`, `respCmd` and `reportEv` in both builds; `fetchTasks` and
-  `statsLoop` are *new*. Both builds have a function named `gpuInfo`.
+  `statsLoop` are *new*.
+- **The fifteen additions, counted.** Nine functions: the five new probes, `sshBannerBad`, `fetchTasks`,
+  `statsLoop` and one named `nodePipeline`. The other six are helpers the compiler generates for those
+  nine.
 
 ## Infrastructure
 
@@ -286,7 +314,7 @@ also moved to a newer Go version. By name:
 
 ## Why it matters
 
-- **The way in needs no exploit.** An unauthenticated Docker API lets anyone start a container with the
+- **The way in seen here needs no exploit.** An unauthenticated Docker API lets anyone start a container with the
   host's disk mounted. Nothing is being bypassed.
 - **The damage outlives the host.** kwagent collects credentials, so the loss can reach cloud accounts,
   code repositories, chat workspaces and databases well beyond the machine that was entered.
@@ -297,8 +325,10 @@ also moved to a newer Go version. By name:
   addresses a second in the lab. At that rate a single machine would need about nine months to try
   every public IPv4 address once. How quickly an exposed port is found depends on how many machines run
   the agent, which I do not know.
-- **Blocking by name or address does not work.** The control host sits behind Cloudflare, and the script
-  pins it in the hosts file.
+- **DNS blocking and address blocking do not work.** The script pins the control host in the hosts
+  file, so nothing is asked of DNS, and the addresses are Cloudflare's, shared with many unrelated
+  sites. A proxy or firewall that reads the TLS server name or the HTTP Host header can still block or
+  log it.
 
 ## Detection and hunting
 
@@ -327,8 +357,9 @@ also moved to a newer Go version. By name:
 - **User agents.** In the lab the script's downloads used `curl/8.14.1` and `Wget/1.25.0` (these follow
   whatever is installed on the machine), the agent's own calls `Go-http-client/1.1`, and its scan probes
   a bare `Mozilla/5.0`. None is distinctive alone.
-- **Network.** Outbound connections from container hosts to `*.workers.dev` addresses that
-  no deployed application uses. This is a legitimate service, so it is a lead, not an alert.
+- **Network.** Outbound connections from container hosts whose TLS server name or HTTP Host header
+  is a `*.workers.dev` name that no deployed application uses. Look in proxy or TLS logs; DNS logs
+  will not show it. This is a legitimate service, so it is a lead, not an alert.
 - **If found.** Treat every credential reachable from the host as taken: cloud keys, SSH keys, registry
   logins, cluster configuration, API keys, GitHub and Slack tokens, and database passwords held in
   connection strings. Rotate them; do not stop at removing the files.
@@ -349,7 +380,7 @@ also moved to a newer Go version. By name:
 | `de8605e6ddec373e372b65f10f155c587324bd80f666da639c678e59a80be191` | Proxy node after decompression (ELF, 5,660,856 bytes) |
 | `a1c34df83711c432ab7af086393a1896c5796c7b0a8959eddbdc83c1e41b812a` | Agent after decompression (ELF, 6,500,504 bytes) |
 | `46diR3BvfgwerKSKtwBsQASFctpVV6ZZGFCDw4huMWDcQGfAzxwcyXDXF1SpUKYMMg1sLnYAhGj4dVmNk2uBc9fNTWKKfYZ` | Monero wallet the miner pays into (script L11) |
-| `wss://edge-static-9f3a.edge-sync-7k3a.workers.dev/pnode` | WebSocket address given to the proxy node (script L318) |
+| `wss://edge-static-9f3a.edge-sync-7k3a.workers.dev/pnode` | WebSocket address given to the proxy node (launcher L145-161; watchdog copy L318) |
 | `a9a462b44308afd66d5b84dc21f13b41b7e9aa5817146418db71ed056f237bca` | Proxy node as served on 21 December (gzip, 2,148,922 bytes) |
 | `529a73bf3003bb6e1809049adcba84825f3727460e9628c832d0910456d10f5b` | The same, decompressed (ELF, 5,013,656 bytes) |
 | `2054f8c7f1fe10704e70317a824067b97bfc7fef133d07757c7e67c3d5cfed17` | Agent as served on 21 December (gzip, 3,113,693 bytes) |
@@ -397,3 +428,12 @@ session was opened.
   rate. The base rate is now given, and it shows the pairing is not special to delivering sources.
 - A hunting suggestion for 64-bit ARM machines is removed: this loader never installs its rootkit there.
 - "It is fast" is replaced by the scan rate and what it implies.
+- Added in the second version: the mining pool, the graphics-card checks, and the section on the
+  agent's function names.
+- Third version: corrects a sentence that said everything about the two programs came
+  from the 18 December builds; narrows "blocking by name does not work" to DNS blocking, since the name
+  is still visible in TLS and HTTP; moves Jupyter from the probes to the exploits, where its function
+  is named; states the basis for two readings of function names; says what the graphics-card checks
+  are for as far as I know; corrects line references for the collection routine and the proxy's start. The second version said the visitor's requests matched
+  the agent's scan and that this made it more likely the visitor ran the agent. Checked port by port,
+  they do not match, and the text now says so.
