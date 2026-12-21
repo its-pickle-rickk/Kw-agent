@@ -61,13 +61,16 @@ NVIDIA graphics card (`nvidia-smi`): in a routine that describes the card (`gpu_
 result goes out with the check-in (L182); in the inventory it takes of the machine (L232); and just
 before the miner starts (L544). A routine named `gpu_flags` (L91) supplies options to the miner's
 launcher (L103), and the agent has a function named `gpuInfo`. So the script detects the card, reports
-it to the operator, and turns on the miner's graphics-card options: `gpu_flags` names XMRig's CUDA and
-OpenCL backends (L93-94), and a block just before the miner starts deals with the same two (L541-549).
+it to the operator, and turns on the miner's graphics-card options. `gpu_flags` produces the command-line flags `--cuda` and
+`--opencl` (L93-94), which go onto the miner's command line (L126-130). A block just before the miner
+starts uses the same two flags (L542-543) and also has the two names in quotes, as a configuration
+file would write them (L546-549).
 The miner I fetched cannot act on them. It is a statically linked build, and it contains none of
 XMRig's OpenCL or CUDA option names and none of the library names those backends load, so it was built
 without either. The script also downloads no graphics-card plugin. So mining on the card looks
-intended, and with this miner it would not happen: the card is detected and reported, and the options
-are ignored.
+intended, and with this miner it would not happen. What the miner does with flags it was not built to
+know, I did not test: it may ignore them, or it may refuse to start. If it refuses, the script has a
+second fault of the rootkit's kind, and on a machine with an NVIDIA card nothing would be mined at all.
 
 It then works in this order: proxy node (L441), agent (L468), rootkit (L521), miner (L535, L563), and
 last the two collection routines, started in the background (L567-568).
@@ -458,3 +461,6 @@ session was opened.
   4.11, close to the range of one of the script's version checks; notes that public exploits for it
   are reported; and corrects the fourth version's statement that the miner's OpenCL backend is built
   in. The miner served is a static build without it, so the graphics-card options do nothing.
+- Sixth version: the fifth said the graphics-card options "are ignored". I did not run the miner, so
+  that was an inference. The script passes them as command-line flags, and a miner built without those
+  backends may ignore them or may refuse to start; the text now says so.
