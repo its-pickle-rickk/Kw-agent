@@ -7,9 +7,6 @@ description: >-
   a proxy node, a scanning agent, a Monero miner, a rootkit that cannot load as served, and
   collection of cloud, AI-service and database credentials. Lab runs, indicators and hunting notes.
 
-twitter:
-  card: summary_large_image
-
 # Default social-preview image for every page (the generated card at the repo root).
 defaults:
   - scope:
