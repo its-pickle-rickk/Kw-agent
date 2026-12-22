@@ -42,8 +42,9 @@ to the Ollama API on port 11434, six to the Docker API on port 2375, and a few t
 is software for running language models locally. The Ollama requests only looked: the front page, the
 list of installed models (`/api/tags`), the model list in the OpenAI-compatible form (`/v1/models`), and
 a path that a Vite development server would answer. Nothing asked a model to do anything. This
-reads as a check for exposed AI and developer services. About eight seconds later one of the Docker
-requests created a container whose command named the download host described below.
+reads as a check for exposed AI and developer services. About eight seconds later one of the Docker requests created a container whose command named the download host described below.
+
+The six Docker requests ran in a fixed order: a ping, a version query, a pull of the `alpine:latest` image, the creation of a container named `sys` followed by eight hexadecimal characters, a start, and a read-back of the container's state. None carried an API version in its path, which the Docker command-line tool and its libraries always send, so this was a hand-written client. All six carried the user agent `Python-urllib/3.12`, as did the two model-list requests. The front-page and Vite requests said `Mozilla/5.0` but had the same headers in the same order as the rest (`Accept-Encoding: identity`, `Host`, `User-Agent`, `Connection: close`), so they came from the same Python client with the name changed.
 
 The script did not run on the sensor. I obtained the script and two of the files it names. What follows
 is read from those files and from running them later in a closed lab, described below.
@@ -233,8 +234,7 @@ script were still dummies.
   the agent tries on every address, but a probe that never completed might not show. And it asked the
   web port for three paths where the agent asked the lab's stand-in for six, which may reflect how the
   two servers answered and not a different tool. What it asked the Ollama port cannot be compared: the
-  lab did not listen there. So the visitor may have been a different build or a separate tool from the
-  same operator; the evidence does not settle it.
+  lab did not listen there. The strongest evidence is the client itself. Every request in the visit came from one Python HTTP client, and the agent is a Go program whose own calls in the lab identified themselves as Go. So the visit was almost certainly made by a separate tool written in Python, not by the agent. Whether that tool belongs to the same operator, I cannot say from the requests; it delivered this operator's script.
 - **Port 22.** It sent a connection attempt to port 22 on every address. The lab dropped them all, so
   none completed and the run could not show what the agent does when an SSH server answers. That it logs
   in and copies itself is still read from the names inside it.
@@ -350,8 +350,7 @@ also moved to a newer Go version. By name:
 
 - **Exposure.** Find any host answering on TCP 2375 without TLS client authentication, and any Ollama
   instance on 11434 reachable from outside. Close them; this removes the way in.
-- **Docker events.** Container-create requests from outside addresses that set `Privileged` or bind-mount
-  the host root; containers whose command downloads a script and pipes it into a shell.
+- **Docker events.** Container-create requests from outside addresses that set `Privileged` or bind-mount the host root; containers whose command downloads a script and pipes it into a shell. For this delivery tool in particular: requests to `/_ping`, `/version`, `/images/create?fromImage=alpine:latest` and `/containers/create` with no API version in the path, a container name of `sys` plus eight hexadecimal characters, and the user agent `Python-urllib/3.12` with `Accept-Encoding: identity` and `Connection: close`.
 - **Files.** A directory `/var/lib/.kw` holding files named `.p2`, `.a`, `.k`, `.w` or `.kl143.py`.
 - **Preload.** Any entry in `/etc/ld.so.preload` that you did not put there; here it named
   `/lib/libhide.so`. With the library as served, an infected x86-64 machine prints a loader warning
@@ -464,3 +463,6 @@ session was opened.
 - Sixth version: the fifth said the graphics-card options "are ignored". I did not run the miner, so
   that was an inference. The script passes them as command-line flags, and a miner built without those
   backends may ignore them or may refuse to start; the text now says so.
+- Seventh version: adds the visitor's Docker requests and user agents. They show the visit came from a
+  Python client, which settles more than the earlier port comparison did: the delivery was almost
+  certainly made by a separate tool, not by the Go agent.
